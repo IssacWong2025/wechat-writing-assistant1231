@@ -1,0 +1,17 @@
+# 公众号自动写作助手 - Python依赖
+# 最后更新: 2025-12-30
+
+# 核心依赖
+feedparser==6.0.12  # RSS解析
+requests==2.32.3   # HTTP请求
+zhipuai==2.1.0     # 智谱AI SDK（GLM-4）
+
+# 可选依赖（如果需要更强大的功能）
+beautifulsoup4==4.12.3  # HTML解析（备用）
+lxml==5.1.0           # 更快的XML/HTML解析
+
+# 可视化配置工具
+streamlit==1.40.0   # Web配置界面
+
+# 开发依赖（可选）
+python-dotenv==1.0.0  # 环境变量管理

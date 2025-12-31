@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# 虚拟环境
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Streamlit
+.streamlit/
+
+# 数据和日志
+data/
+logs/
+*.backup
+*.json.bak
+
+# 环境变量
+.env
+
+# Obsidian（不用git追踪文档）
+00灵感池/
+01草稿/
+02已发布/
+
+# 敏感配置文件（包含API密钥）
+config.py
+config_backup.py
+config_v2.py
+test_*.py
+analyze_json.py
+grok_user_search_result.txt
+scripts/twitter_grok_v2.py
