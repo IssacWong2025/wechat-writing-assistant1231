@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python:*)",
+      "Bash(dir:*)",
+      "Bash(findstr:*)",
+      "Bash(python3:*)",
+      "Bash(python.exe:*)",
+      "Bash(where:*)",
+      "Bash(C:\\Users\\WINDOWS\\AppData\\Local\\Python\\bin\\python.exe:*)",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" scripts/curate.py --report \"/c/Users/WINDOWS/Documents/IssacWong/公众号/00灵感池/hot_topics_platform_20260103_1101.md\")",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" scripts/writer.py --item-id 1)",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" scripts/quality_check.py \"C:\\Users\\WINDOWS\\Documents\\IssacWong\\公众号\\10草稿\\20260103_2212_item1.md\")",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" scripts/curate.py)",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" -c \"import json; data = json.load(open(''C:/Users/WINDOWS/Documents/IssacWong/公众号/00灵感池/shortlist.json'', ''r'', encoding=''utf-8'')); print(''总条目数:'', data[''total_items'']); print(''解析统计:'', json.dumps(data.get(''parse_stats'', {}), ensure_ascii=False, indent=2))\")",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" scripts/writer.py --item-id 13)",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" scripts/quality_check.py \"C:\\Users\\WINDOWS\\Documents\\IssacWong\\公众号\\10草稿\\20260103_2252_item13.md\")",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\" scripts/test_feedback_loop.py)",
+      "Bash(\"/c/Users/WINDOWS/AppData/Local/Python/bin/python.exe\":*)",
+      "Bash(set PYTHONIOENCODING=utf-8:*)",
+      "Bash(git add:*)",
+      "Bash(del:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

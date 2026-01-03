@@ -48,7 +48,7 @@ class GLM4Scorer:
                 "practicality_score": 50,
                 "timeliness_score": 50,
                 "relevance_score": 50,
-                "popularity_score": 50,
+                "ad_suspicion_score": 50,
                 "final_score": 50,
                 "score_reason": f"评分失败: {str(e)}"
             }
@@ -69,7 +69,7 @@ class GLM4Scorer:
         prompt = f"""请评估以下内容是否适合作为公众号文章的选题素材。
 
 【读者画像】
-{self.reader_profile}
+{self.reader_profile if self.reader_profile else "营销人、内容创作者、打工人，关注AI营销工作流、提示词、SEO、自动化工具"}
 
 【评分标准】
 请从以下4个维度评分（0-100分）：
@@ -89,14 +89,18 @@ class GLM4Scorer:
    - 0-29分: 过时内容
 
 3. 相关性 (30%权重):
-   - 90-100分: 完全符合目标读者需求
+   - 90-100分: 完全符合目标读者需求（营销场景、工作流可复用）
    - 70-89分: 基本符合需求
    - 50-69分: 有一定相关性
    - 30-49分: 相关性较低
    - 0-29分: 完全不相关
 
-4. 热度 (10%权重):
-   - 根据点赞/评论数评分，100+赞为90分以上
+4. 广告嫌疑 (10%权重，负向指标):
+   - 0-20分: 明显自推广告/求反馈/推销产品（低分表示高嫌疑）
+   - 21-40分: 可能是软广
+   - 41-60分: 中立，无法判断
+   - 61-80分: 较有价值内容
+   - 81-100分: 纯粹分享，无商业动机
 
 【待评估内容】
 来源: {source_name}
@@ -109,7 +113,7 @@ class GLM4Scorer:
     "practicality": 实用性分数,
     "timeliness": 时效性分数,
     "relevance": 相关性分数,
-    "popularity": 热度分数,
+    "ad_suspicion": 广告嫌疑分数(越高越纯碎),
     "reason": "评分理由（简短说明为什么给这些分数）"
 }}
 """
@@ -121,7 +125,7 @@ class GLM4Scorer:
 
         headers = {
             "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json; charset=utf-8"
         }
 
         data = {
@@ -136,10 +140,13 @@ class GLM4Scorer:
             "max_tokens": 500
         }
 
+        # 手动序列化JSON，确保UTF-8编码
+        json_data = json.dumps(data, ensure_ascii=False)
+
         response = requests.post(
             url,
             headers=headers,
-            json=data,
+            data=json_data.encode('utf-8'),
             timeout=self.timeout
         )
 
@@ -171,21 +178,28 @@ class GLM4Scorer:
             practicality_score = scores.get("practicality", 50)
             timeliness_score = scores.get("timeliness", 50)
             relevance_score = scores.get("relevance", 50)
-            popularity_score = scores.get("popularity", 50)
+            ad_suspicion_score = scores.get("ad_suspicion", 50)  # 广告嫌疑（越高越纯）
+
+            # 广告嫌疑是负向指标，如果低于30分，强制扣分
+            ad_penalty = 0
+            if ad_suspicion_score < 30:
+                ad_penalty = 20  # 明显广告扣20分
+            elif ad_suspicion_score < 50:
+                ad_penalty = 10  # 可能软广扣10分
 
             final_score = (
                 practicality_score * self.weights["practicality"] +
                 timeliness_score * self.weights["timeliness"] +
                 relevance_score * self.weights["relevance"] +
-                popularity_score * self.weights["popularity"]
-            )
+                ad_suspicion_score * self.weights.get("popularity", 0.1)  # 复用popularity权重
+            ) - ad_penalty
 
             return {
                 **item,
                 "practicality_score": practicality_score,
                 "timeliness_score": timeliness_score,
                 "relevance_score": relevance_score,
-                "popularity_score": popularity_score,
+                "ad_suspicion_score": ad_suspicion_score,
                 "final_score": round(final_score, 1),
                 "score_reason": scores.get("reason", "")
             }

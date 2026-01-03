@@ -12,6 +12,14 @@ if sys.platform == "win32":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
+# 加载.env环境变量（在import config之前）
+try:
+    from dotenv import load_dotenv
+    env_path = os.path.join(os.path.dirname(__file__), ".env")
+    load_dotenv(env_path)
+except ImportError:
+    pass  # 如果没有安装python-dotenv，跳过
+
 # 添加scripts目录到路径
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "scripts"))
 
@@ -20,12 +28,15 @@ from config import (
     XAI_CONFIG, TWITTER_KEYWORDS, TWITTER_EXPERTS, TWITTER_HYBRID_CONFIG,
     REDDIT_RSS_CONFIG, TWITTER_HYBRID_CONFIG,
     GLM4_CONFIG, OUTPUT_CONFIG, BACKUP_DIR, LOG_DIR,
-    READER_PROFILE
+    READER_PROFILE, CONTENT_FILTER_CONFIG
 )
+import json
+import requests
 
-from scripts.data_sources import RedditFetcher, RSSFetcher
+from scripts.data_sources import RedditFetcher, RSSFetcher, filter_by_time
 from scripts.glm_scorer import GLM4Scorer, filter_by_score as reddit_filter_by_score
 from scripts.twitter_scorer import TwitterScorer, filter_by_score as twitter_filter_by_score
+from scripts.filters import prefilter_items, deduplicate_twitter
 
 
 def setup_directories():
@@ -105,8 +116,13 @@ def process_by_platform(all_content):
         print("\n📱 Reddit/RSS处理...")
         reddit_items = filter_by_time(reddit_items, REDDIT_RSS_CONFIG["filters"]["hours_ago"])
         print(f"  时间过滤后: {len(reddit_items)} 条")
+
+        # P0: 硬过滤（在LLM评分前）
+        reddit_items = prefilter_items(reddit_items, CONTENT_FILTER_CONFIG)
+        print(f"  硬过滤后: {len(reddit_items)} 条")
+
         reddit_items = deduplicate(reddit_items)
-        print(f"  去重后: {len(reddit_items)} 条")
+        print(f"  URL去重后: {len(reddit_items)} 条")
 
         # GLM-4评分（取前50条）
         to_score = reddit_items[:50]
@@ -137,8 +153,15 @@ def process_by_platform(all_content):
         print("\n🐦 Twitter处理...")
         twitter_items = filter_by_time(twitter_items, TWITTER_HYBRID_CONFIG["filters"]["hours_ago"])
         print(f"  时间过滤后: {len(twitter_items)} 条")
-        twitter_items = deduplicate(twitter_items)
-        print(f"  去重后: {len(twitter_items)} 条")
+
+        # P0: 硬过滤（在LLM评分前）
+        twitter_items = prefilter_items(twitter_items, CONTENT_FILTER_CONFIG)
+        print(f"  硬过滤后: {len(twitter_items)} 条")
+
+        # P1: Twitter语义去重（不是只按URL）
+        threshold = CONTENT_FILTER_CONFIG.get("twitter_similarity_threshold", 0.9)
+        twitter_items = deduplicate_twitter(twitter_items, similarity_threshold=threshold)
+        print(f"  语义去重后: {len(twitter_items)} 条")
 
         # Twitter专属评分（取前30条）
         to_score = twitter_items[:30]
@@ -236,8 +259,60 @@ def generate_platform_markdown(processed, timestamp):
     return md
 
 
+def translate_to_chinese(text):
+    """将英文文本翻译成中文（使用GLM4）"""
+    if not text or len(text) < 50:
+        return text  # 太短不翻译，或为空
+
+    try:
+        url = f"{GLM4_CONFIG['base_url']}chat/completions"
+        headers = {
+            "Authorization": f"Bearer {GLM4_CONFIG['api_key']}",
+            "Content-Type": "application/json"
+        }
+
+        prompt = f"""请将以下英文内容翻译成中文。要求：
+1. 保持原意准确
+2. 语言通顺自然
+3. 保留专业术语（如AI、prompt、workflow等）
+4. 保留链接和@用户名
+5. 简洁明了，不要逐字直译
+
+原文：
+{text}
+
+请直接输出翻译结果，不要包含其他解释。"""
+
+        data = {
+            "model": GLM4_CONFIG['model'],
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3
+        }
+
+        response = requests.post(url, headers=headers, json=data, timeout=GLM4_CONFIG['timeout'])
+        result = response.json()
+
+        if "choices" in result and len(result["choices"]) > 0:
+            translated = result["choices"][0]["message"]["content"].strip()
+            return translated
+        else:
+            return text
+    except:
+        return text  # 翻译失败，返回原文
+
+
 def format_twitter_item(i, item):
     """格式化Twitter条目"""
+    content = item['content']
+
+    # 翻译内容（如果太长，先截取前500字符翻译）
+    if len(content) > 500:
+        content_to_translate = content[:500] + "..."
+    else:
+        content_to_translate = content
+
+    translated_content = translate_to_chinese(content_to_translate)
+
     md = f"""### {i}. {item['title'][:80]}... （{item['final_score']}分）
 
 **来源**: @{item['author']}
@@ -247,8 +322,8 @@ def format_twitter_item(i, item):
 
 **链接**: {item['url']}
 
-**内容**:
-{item['content'][:200]}...
+**内容（中文翻译）**:
+{translated_content}
 
 ---
 """
@@ -257,42 +332,41 @@ def format_twitter_item(i, item):
 
 def format_reddit_item(i, item):
     """格式化Reddit条目"""
+    content = item.get('content', item['title'])
+
+    # 翻译内容（如果太长，先截取前800字符翻译）
+    if len(content) > 800:
+        content_to_translate = content[:800] + "\n\n...(内容过长，已截断，点击链接查看完整内容)"
+    else:
+        content_to_translate = content
+
+    translated_content = translate_to_chinese(content_to_translate)
+
+    # 如果有评论质量信息，显示出来
+    comment_info = ""
+    if item.get('top_comment_sentiment'):
+        sentiment = item['top_comment_sentiment']
+        if sentiment == 'positive':
+            comment_info = f"\n**社区评价**: 👍 正面（高赞评论支持）"
+        elif sentiment == 'negative':
+            comment_info = f"\n**社区评价**: 👎 负面（评论有质疑）"
+        elif sentiment == 'mixed':
+            comment_info = f"\n**社区评价**: ⚖️ 混合（观点不一）"
+
     md = f"""### {i}. {item['title']} （{item['final_score']}分）
 
 **来源**: {item['source_name']}
 **评分**: 实用性{item.get('practicality_score', 0)} | 时效性{item.get('timeliness_score', 0)} | 相关性{item.get('relevance_score', 0)}
-**理由**: {item.get('score_reason', '')}
+**理由**: {item.get('score_reason', '')}{comment_info}
 
 **链接**: {item['url']}
 
-**内容摘要**:
-{item.get('content', item['title'])[:200]}...
+**内容摘要（中文翻译）**:
+{translated_content}
 
 ---
 """
     return md
-
-
-def filter_by_time(items, hours_ago):
-    """按时间过滤"""
-    cutoff_time = datetime.now() - timedelta(hours=hours_ago)
-    filtered = []
-
-    for item in items:
-        try:
-            if item["source"] == "reddit":
-                created_time = datetime.fromtimestamp(item["created_utc"])
-            elif item["source"] == "twitter":
-                created_time = datetime.now()  # Twitter时间解析复杂，暂时保留所有
-            else:  # RSS
-                created_time = item.get("published", datetime.now())
-
-            if created_time > cutoff_time:
-                filtered.append(item)
-        except:
-            filtered.append(item)
-
-    return filtered
 
 
 def deduplicate(items):

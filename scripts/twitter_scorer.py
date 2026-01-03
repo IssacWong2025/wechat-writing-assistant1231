@@ -83,7 +83,7 @@ class TwitterScorer:
         prompt = f"""你是Twitter内容质量评估专家。请评估以下推文是否适合作为公众号选题灵感。
 
 【读者画像】
-{self.reader_profile}
+{self.reader_profile if self.reader_profile else "营销人、内容创作者、打工人，关注AI营销工作流、提示词、SEO、自动化工具"}
 
 【Twitter内容特点】
 - 短小精悍（280字符限制）
@@ -98,35 +98,42 @@ class TwitterScorer:
 数据：点赞{likes} | 转发{retweets}
 
 【评分标准】
-请从以下4个维度评分（0-100分）：
+请从以下5个维度评分（0-100分）：
 
-1. 快速价值 (35%权重):
+1. 快速价值 (30%权重):
    - 90-100分: 提供具体工具链接/提示词，立即可用
    - 70-89分: 有实用建议或技巧，能快速应用
    - 50-69分: 有启发但缺乏细节，需要进一步探索
    - 30-49分: 泛泛而谈，实用性较低
    - 0-29分: 完全无实用价值
 
-2. 爆款潜力 (25%权重):
+2. 爆款潜力 (20%权重):
    - 90-100分: 前瞻性观点、独特角度、可能引发热议
    - 70-89分: 有新意但不罕见，有一定传播性
    - 50-69分: 常规观点，中规中矩
    - 30-49分: 陈词滥调，缺乏新意
    - 0-29分: 完全无价值
 
-3. 权威性 (20%权重):
+3. 权威性 (15%权重):
    - 90-100分: 领域专家、官方账号、知名研究者
    - 70-89分: 有一定影响力的博主、从业者
    - 50-69分: 普通用户但有见解
    - 30-49分: 匿名用户或身份不明
    - 0-29分: 可疑账号或低质量账号
 
-4. 互动质量 (20%权重):
+4. 互动质量 (15%权重):
    - 90-100分: 高质量讨论/补充/辩论
    - 70-89分: 有一定互动和讨论
    - 50-69分: 互动一般
    - 30-49分: 互动少或质量低
    - 0-29分: 无互动或全是垃圾评论
+
+5. 公众号定位匹配度 (20%权重，新增):
+   - 90-100分: 完美匹配"AI营销工作流"场景（提示词/工具/自动化/SEO/增长实验）
+   - 70-89分: 较好匹配，有营销或效率提升角度
+   - 50-69分: 有一定关联，但需要较多转化
+   - 30-49分: 匹配度低，需要大量二次创作
+   - 0-29分: 完全不匹配（如纯技术新闻/娱乐/带货）
 
 【输出格式】
 请严格按照以下JSON格式输出（不要包含其他文字）：
@@ -135,6 +142,7 @@ class TwitterScorer:
     "viral_potential": 爆款潜力分数,
     "authority": 权威性分数,
     "engagement": 互动质量分数,
+    "account_match": 公众号定位匹配度分数,
     "reason": "评分理由（简短说明）",
     "tags": ["标签1", "标签2"]  # 如：工具推荐、观点、提示词
 }}
@@ -195,13 +203,19 @@ class TwitterScorer:
             viral_potential = scores.get("viral_potential", 50)
             authority = scores.get("authority", 50)
             engagement = scores.get("engagement", 50)
+            account_match = scores.get("account_match", 50)  # 公众号定位匹配度
 
-            final_score = (
-                quick_value * self.weights["quick_value"] +
-                viral_potential * self.weights["viral_potential"] +
-                authority * self.weights["authority"] +
-                engagement * self.weights["engagement"]
-            )
+            # 公众号定位匹配度硬门槛（低于60分直接淘汰）
+            if account_match < 60:
+                final_score = 0  # 直接淘汰
+            else:
+                final_score = (
+                    quick_value * 0.30 +
+                    viral_potential * 0.20 +
+                    authority * 0.15 +
+                    engagement * 0.15 +
+                    account_match * 0.20
+                )
 
             return {
                 **item,
@@ -209,6 +223,7 @@ class TwitterScorer:
                 "viral_potential_score": viral_potential,
                 "authority_score": authority,
                 "engagement_score": engagement,
+                "account_match_score": account_match,
                 "final_score": round(final_score, 1),
                 "score_reason": scores.get("reason", ""),
                 "tags": scores.get("tags", [])
@@ -223,6 +238,7 @@ class TwitterScorer:
                 "viral_potential_score": 50,
                 "authority_score": 50,
                 "engagement_score": 50,
+                "account_match_score": 50,
                 "final_score": 50,
                 "score_reason": f"解析失败: {str(e)}",
                 "tags": []
